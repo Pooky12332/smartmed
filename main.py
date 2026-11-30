@@ -21,8 +21,8 @@ from datetime import datetime
 ## REAL SENSOR IMPORT
 from sensor import read_and_save, shutdown as shutdown_sensor
 
-DEMO_TEMP_MIN_C = 2.0
-DEMO_TEMP_MAX_C = 8.0
+    def shutdown_sensor():
+        pass
 
 BASE_DIR = Path(__file__).resolve().parent
 MEDIA_DIR = BASE_DIR / "media"
@@ -112,8 +112,8 @@ def home(request: Request, db: Session = Depends(get_db)):
             "sensor": sensor,
             "readings": readings,
             "latest_reading": latest_reading,
-            "temp_min_c": DEMO_TEMP_MIN_C,
-            "temp_max_c": DEMO_TEMP_MAX_C,
+            "temp_min_c": MIN_TEMPERATURE,
+            "temp_max_c": MAX_TEMPERATURE,
             "chart_labels": chart_labels,
             "chart_values": chart_values
         }
@@ -137,99 +137,90 @@ def get_readings(request: Request, db: Session = Depends(get_db)):
     )
 
 
-def build_temperature_alerts(readings):
-    alerts = []
-    current_alert = None
-    previous_state = "normal"
-
-    for reading in readings:
-        if reading.temperature < DEMO_TEMP_MIN_C:
-            state = "low"
-        elif reading.temperature > DEMO_TEMP_MAX_C:
-            state = "high"
-        else:
-            state = "normal"
-
-        if state == previous_state:
-            continue
-
-        if state == "normal":
-            if current_alert is not None:
-                current_alert["status"] = "Resolved"
-                current_alert["severity"] = "Warning"
-                current_alert = None
-
-                alerts.append({
-                    "reading_id": reading.id,
-                    "temperature": reading.temperature,
-                    "timestamp": reading.timestamp,
-                    "type": "Temperature returned to normal",
-                    "severity": "Resolved",
-                    "status": "Resolved",
-                    "message": (
-                        f"Temperature returned to the acceptable demo range "
-                        f"of {DEMO_TEMP_MIN_C:g}–{DEMO_TEMP_MAX_C:g}°C."
-                    ),
-                })
-        else:
-            if current_alert is not None:
-                current_alert["status"] = "Resolved"
-                current_alert["severity"] = "Warning"
-
-            if state == "high":
-                alert_type = "Temperature too high"
-                message = (
-                    f"{reading.temperature:.2f}°C is above the maximum demo "
-                    f"limit of {DEMO_TEMP_MAX_C:g}°C."
-                )
-            else:
-                alert_type = "Temperature too low"
-                message = (
-                    f"{reading.temperature:.2f}°C is below the minimum demo "
-                    f"limit of {DEMO_TEMP_MIN_C:g}°C."
-                )
-
-            current_alert = {
-                "reading_id": reading.id,
-                "temperature": reading.temperature,
-                "timestamp": reading.timestamp,
-                "type": alert_type,
-                "severity": "Critical",
-                "status": "Active",
-                "message": message,
-            }
-            alerts.append(current_alert)
-
-        previous_state = state
-
-    return alerts
+# How many alerts to list on the alerts page (newest first)
+ALERTS_PAGE_LIMIT = 200
 
 
+# Alerts page
+# Shows the high/low alerts saved in the database by check_temperature_limits.
+# An alert is "Active" if the temperature has not come back into the safe range since it was recorded.
 @app.get("/alerts", include_in_schema=False, name="alerts")
 def get_alerts(request: Request, db: Session = Depends(get_db)):
-    readings = (
-        db.query(models.Reading)
-        .order_by(models.Reading.timestamp.asc(), models.Reading.id.asc())
-        .all()
-    )
-    alerts = build_temperature_alerts(readings)
-    alerts.sort(
-        key=lambda alert: (alert["timestamp"], alert["reading_id"]),
-        reverse=True,
-    )
+    High = models.HighTemperatureAlert
+    Low = models.LowTemperatureAlert
 
-    active_alerts = sum(alert["status"] == "Active" for alert in alerts)
+    # The last time a reading was inside the safe range
+    last_safe_reading = (
+        db.query(models.Reading)
+        .filter(models.Reading.temperature >= MIN_TEMPERATURE)
+        .filter(models.Reading.temperature <= MAX_TEMPERATURE)
+        .order_by(desc(models.Reading.timestamp))
+        .first()
+    )
+    last_safe_time = last_safe_reading.timestamp if last_safe_reading else None
+
+    def is_active(alert_time):
+        return last_safe_time is None or alert_time > last_safe_time
+
+    high_alerts = db.query(High).order_by(desc(High.timestamp)).limit(ALERTS_PAGE_LIMIT).all()
+    low_alerts = db.query(Low).order_by(desc(Low.timestamp)).limit(ALERTS_PAGE_LIMIT).all()
+
+    alerts = []
+
+    for alert in high_alerts:
+        active = is_active(alert.timestamp)
+        alerts.append({
+            "reading_id": alert.reading_id,
+            "temperature": alert.temperature,
+            "timestamp": alert.timestamp,
+            "type": "Temperature too high",
+            "severity": "Critical" if active else "Warning",
+            "status": "Active" if active else "Resolved",
+            "message": (
+                f"{alert.temperature:.2f}°C is {alert.amount_over:.2f}°C above "
+                f"the maximum limit of {alert.temperature_limit:g}°C."
+            ),
+        })
+
+    for alert in low_alerts:
+        active = is_active(alert.timestamp)
+        alerts.append({
+            "reading_id": alert.reading_id,
+            "temperature": alert.temperature,
+            "timestamp": alert.timestamp,
+            "type": "Temperature too low",
+            "severity": "Critical" if active else "Warning",
+            "status": "Active" if active else "Resolved",
+            "message": (
+                f"{alert.temperature:.2f}°C is {alert.amount_under:.2f}°C below "
+                f"the minimum limit of {alert.temperature_limit:g}°C."
+            ),
+        })
+
+    alerts.sort(key=lambda alert: (alert["timestamp"], alert["reading_id"]), reverse=True)
+    alerts = alerts[:ALERTS_PAGE_LIMIT]
+
+    # Counts cover every saved alert, not just the ones listed
+    total_alerts = db.query(High).count() + db.query(Low).count()
+
+    if last_safe_time is None:
+        active_alerts = total_alerts
+    else:
+        active_alerts = (
+            db.query(High).filter(High.timestamp > last_safe_time).count()
+            + db.query(Low).filter(Low.timestamp > last_safe_time).count()
+        )
 
     return templates.TemplateResponse(
         request,
         "alerts.html",
         context={
             "alerts": alerts,
-            "total_alerts": len(alerts),
+            "total_alerts": total_alerts,
             "active_alerts": active_alerts,
-            "resolved_alerts": len(alerts) - active_alerts,
-            "temp_min_c": DEMO_TEMP_MIN_C,
-            "temp_max_c": DEMO_TEMP_MAX_C,
+            "resolved_alerts": total_alerts - active_alerts,
+            "temp_min_c": MIN_TEMPERATURE,
+            "temp_max_c": MAX_TEMPERATURE,
         },
     )
 
