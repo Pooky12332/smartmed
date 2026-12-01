@@ -67,11 +67,20 @@
                 aria-label="Recorded temperatures over time, including minimum and maximum demo limits"></canvas>
       </div>
       <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+      <script type="application/json" id="temperature-chart-data">
+        {{ {
+          'labels': chart_labels,
+          'values': chart_values,
+          'minimumTemperature': temp_min_c,
+          'maximumTemperature': temp_max_c
+        } | tojson }}
+      </script>
       <script>
-        const chartLabels = {{ chart_labels | tojson }};
-        const chartValues = {{ chart_values | tojson }};
-        const minimumTemperature = {{ temp_min_c | tojson }};
-        const maximumTemperature = {{ temp_max_c | tojson }};
+        const chartData = JSON.parse(document.getElementById('temperature-chart-data').textContent);
+        const chartLabels = chartData.labels;
+        const chartValues = chartData.values;
+        const minimumTemperature = chartData.minimumTemperature;
+        const maximumTemperature = chartData.maximumTemperature;
 
         const temperatureChart = new Chart(document.getElementById('temperature-history-chart'), {
           type: 'line',
