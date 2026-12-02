@@ -17,7 +17,7 @@ from auth import hash_password, verify_password, create_access_token, get_curren
 from temperature_limits import check_temperature_limits, MIN_TEMPERATURE, MAX_TEMPERATURE
 import models
 import asyncio
-from routers import alerts
+from routers import alerts, sensor
 from datetime import datetime
 
 ## REAL SENSOR IMPORT
@@ -81,6 +81,7 @@ templates.env.globals["MAX_TEMPERATURE"] = MAX_TEMPERATURE
 ## Routers ##
 # API routes that live in the routers folder
 app.include_router(alerts.router, prefix="/api/alerts", tags=["alerts"])
+app.include_router(sensor.router, prefix="/api/sensors", tags=["sensors"])
 
 
 ## Web Pages ##
@@ -236,33 +237,6 @@ def get_alerts(request: Request, db: Session = Depends(get_db)):
 @app.get("/api/readings")
 def get_sensor_readings(db: Session = Depends(get_db)):
     return (db.query(models.Reading)
-        .order_by(desc(models.Reading.timestamp))
-        .limit(100)
-        .all()
-    )
-
-
-
-# Sensors endpoint
-@app.get("/api/sensors")
-def get_sensors(db: Session = Depends(get_db)):
-    return db.query(models.Sensor).all()
-
-
-
-# Sensors get by id
-@app.get("/api/sensors/{sensor_id}/readings")
-def get_sensor_readings_by_id(sensor_id: int, db: Session = Depends(get_db)):
-    sensor = (db.query(models.Sensor)
-        .filter(models.Sensor.id == sensor_id)
-        .first()
-    )
-
-    if not sensor:
-        raise HTTPException(status_code=404, detail="Sensor not found")
-
-    return (db.query(models.Reading)
-        .filter(models.Reading.sensor_id == sensor_id)
         .order_by(desc(models.Reading.timestamp))
         .limit(100)
         .all()
