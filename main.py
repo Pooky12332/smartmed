@@ -1,24 +1,15 @@
 from pathlib import Path
 from contextlib import asynccontextmanager
-
-from fastapi import FastAPI, Request, HTTPException, status, Depends
+from fastapi import FastAPI, Request, Depends
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.security import OAuth2PasswordRequestForm
-from starlette.exceptions import HTTPException as StarletteHTTPException
-from typing import Annotated
-from sqlalchemy import select, desc, or_
+from sqlalchemy import desc
 from sqlalchemy.orm import Session
-from database import Base, engine, get_db, SessionLocal
-from schemas import ReadingCreate, ReadingResponse, ReadingUpdate, UserCreate, UserResponse, UserUpdate, Token, HighTemperatureAlertResponse, LowTemperatureAlertResponse
-from auth import hash_password, verify_password, create_access_token, get_current_user, DUMMY_HASH
-from temperature_limits import check_temperature_limits, MIN_TEMPERATURE, MAX_TEMPERATURE
+from database import Base, engine, get_db
+from temperature_limits import MIN_TEMPERATURE, MAX_TEMPERATURE
 import models
 import asyncio
 from routers import alerts, sensor, reading, user, login
-from datetime import datetime
 
 ## REAL SENSOR IMPORT
 from sensor import read_and_save, shutdown as shutdown_sensor
