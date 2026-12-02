@@ -35,8 +35,6 @@ SENSOR_POLL_SECONDS = 5
 
 MEDIA_DIR.mkdir(exist_ok=True)
 
-Base.metadata.create_all(bind=engine)
-
 
 ## Sensor loop ##
 # Keeps grabbing data from the real sensor and saving it so the front end can show it
@@ -56,6 +54,9 @@ async def sensor_loop():
 # Runs once when the app starts (before yield) and once when it stops (after yield)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Startup: create any database tables that don't exist yet
+    Base.metadata.create_all(bind=engine)
+
     # Startup: start reading the sensor in the background
     app.state.sensor_task = asyncio.create_task(sensor_loop())
 
