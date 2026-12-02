@@ -17,6 +17,7 @@ from auth import hash_password, verify_password, create_access_token, get_curren
 from temperature_limits import check_temperature_limits, MIN_TEMPERATURE, MAX_TEMPERATURE
 import models
 import asyncio
+from routers import alerts
 from datetime import datetime
 
 ## REAL SENSOR IMPORT
@@ -76,6 +77,10 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 # Lets every template use the same temperature limits as the alerts
 templates.env.globals["MIN_TEMPERATURE"] = MIN_TEMPERATURE
 templates.env.globals["MAX_TEMPERATURE"] = MAX_TEMPERATURE
+
+## Routers ##
+# API routes that live in the routers folder
+app.include_router(alerts.router, prefix="/api/alerts", tags=["alerts"])
 
 
 ## Web Pages ##
@@ -371,57 +376,6 @@ def delete_reading(
 
     db.delete(reading)
     db.commit()
-
-
-## Temp Limits ##
-# Get readings that went above the safe limit
-@app.get("/api/alerts/high", response_model=list[HighTemperatureAlertResponse])
-def get_high_temperature_alerts(db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.HighTemperatureAlert).order_by(desc(models.HighTemperatureAlert.timestamp)))
-    return result.scalars().all()
-
-
-
-# Get readings that went below the safe limit
-@app.get("/api/alerts/low", response_model=list[LowTemperatureAlertResponse])
-def get_low_temperature_alerts(db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.LowTemperatureAlert).order_by(desc(models.LowTemperatureAlert.timestamp)))
-    return result.scalars().all()
-
-
-
-## Deleting reading ##
-# Deleting alerts needs a login (current_user)
-# Delete a high temperature alert (the reading is kept)
-@app.delete("/api/alerts/high/{alert_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_high_temperature_alert(
-    alert_id: int,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
-):
-    result = db.execute(select(models.HighTemperatureAlert).where(models.HighTemperatureAlert.id == alert_id))
-    alert = result.scalars().first()
-    if not alert:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
-    db.delete(alert)
-    db.commit()
-
-
-
-# Delete a low temperature alert (the reading is kept)
-@app.delete("/api/alerts/low/{alert_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_low_temperature_alert(
-    alert_id: int,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
-):
-    result = db.execute(select(models.LowTemperatureAlert).where(models.LowTemperatureAlert.id == alert_id))
-    alert = result.scalars().first()
-    if not alert:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
-    db.delete(alert)
-    db.commit()
-
 
 
 # Create a user account
