@@ -17,7 +17,7 @@ from auth import hash_password, verify_password, create_access_token, get_curren
 from temperature_limits import check_temperature_limits, MIN_TEMPERATURE, MAX_TEMPERATURE
 import models
 import asyncio
-from routers import alerts, sensor, reading
+from routers import alerts, sensor, reading, user, login
 from datetime import datetime
 
 ## REAL SENSOR IMPORT
@@ -83,6 +83,8 @@ templates.env.globals["MAX_TEMPERATURE"] = MAX_TEMPERATURE
 app.include_router(alerts.router, prefix="/api/alerts", tags=["alerts"])
 app.include_router(sensor.router, prefix="/api/sensors", tags=["sensors"])
 app.include_router(reading.router, prefix="/api/readings", tags=["readings"])
+app.include_router(user.router, prefix="/api/user", tags=["user"])
+app.include_router(login.router, prefix="/api/login", tags=["login"])
 
 
 ## Web Pages ##
@@ -230,138 +232,3 @@ def get_alerts(request: Request, db: Session = Depends(get_db)):
             "temp_max_c": MAX_TEMPERATURE,
         },
     )
-
-
-
-## API Points ##
-# Create a user account
-@app.post("/api/user", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def create_user(user: UserCreate, db: Annotated[Session, Depends(get_db)]):
-    if user.username is not None:
-        result = db.execute(select(models.User).where(models.User.username == user.username))
-        existing_user = result.scalars().first()
-        if existing_user:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already exists")
-    if user.email is not None:
-        result = db.execute(select(models.User).where(models.User.email == user.email))
-        existing_email = result.scalars().first()
-        if existing_email:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already exists")
-    new_user = models.User(
-        full_name = user.full_name,
-        username = user.username,
-        email = user.email,
-        password_hash = hash_password(user.password),
-        phone_number = user.phone_number,
-        diabetes_type = user.diabetes_type.value
-    )
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-    return new_user
-
-
-
-# Log in with an email or a username
-@app.post("/api/login", response_model=Token)
-def login(
-    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
-    db: Annotated[Session, Depends(get_db)]
-):
-    login_name = form_data.username.strip().lower()
-    result = db.execute(select(models.User).where(
-        or_(models.User.email == login_name, models.User.username == login_name)
-    ))
-    user = result.scalars().first()
-    # The password is always checked, and the error never says which part was wrong,
-    # so nobody can use this to find out which emails or usernames have an account
-    password_hash = user.password_hash if user else DUMMY_HASH
-    if not verify_password(form_data.password, password_hash) or not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email/username or password",
-            headers={"WWW-Authenticate": "Bearer"}
-        )
-    return {"access_token": create_access_token(user.id), "token_type": "bearer"}
-
-
-
-# Get a user account (users can only see their own)
-@app.get("/api/user/{user_id}", response_model=UserResponse)
-def get_user(
-    user_id: int,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
-):
-    if user_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only view your own account")
-    result = db.execute(select(models.User).where(models.User.id == user_id))
-    user = result.scalars().first()
-    if user:
-        return user
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
-
-
-# Update a user account (only the fields sent, and only your own account)
-@app.patch("/api/user/{user_id}", response_model=UserResponse)
-def update_user(
-    user_id: int,
-    user_data: UserUpdate,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
-):
-    if user_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only change your own account")
-    result = db.execute(select(models.User).where(models.User.id == user_id))
-    user = result.scalars().first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    # An account uses an email or a username, so only the one it signed up with can be changed
-    if user_data.username is not None and user.email is not None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This account uses an email, not a username")
-    if user_data.email is not None and user.username is not None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This account uses a username, not an email")
-    if user_data.username is not None and user_data.username != user.username:
-        result = db.execute(select(models.User).where(models.User.username == user_data.username))
-        existing_user = result.scalars().first()
-        if existing_user:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already exists")
-    if user_data.email is not None and user_data.email != user.email:
-        result = db.execute(select(models.User).where(models.User.email == user_data.email))
-        existing_email = result.scalars().first()
-        if existing_email:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already exists")
-    if user_data.full_name is not None:
-        user.full_name = user_data.full_name
-    if user_data.username is not None:
-        user.username = user_data.username
-    if user_data.email is not None:
-        user.email = user_data.email
-    if user_data.phone_number is not None:
-        user.phone_number = user_data.phone_number
-    if user_data.diabetes_type is not None:
-        user.diabetes_type = user_data.diabetes_type.value
-    if user_data.password is not None:
-        user.password_hash = hash_password(user_data.password)
-    db.commit()
-    db.refresh(user)
-    return user
-
-
-
-# Delete a user account (only your own account)
-@app.delete("/api/user/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(
-    user_id: int,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
-):
-    if user_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only delete your own account")
-    result = db.execute(select(models.User).where(models.User.id == user_id))
-    user = result.scalars().first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    db.delete(user)
-    db.commit()
