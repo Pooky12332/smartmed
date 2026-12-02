@@ -2,10 +2,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 import models
 from auth import verify_password, create_access_token, DUMMY_HASH
-from database import get_db
+from database import get_async_db
 from schemas import Token
 
 ## Login API ##
@@ -15,12 +15,12 @@ router = APIRouter()
 
 # Log in with an email or a username
 @router.post("", response_model=Token)
-def login(
+async def login(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
-    db: Annotated[Session, Depends(get_db)]
+    db: Annotated[AsyncSession, Depends(get_async_db)]
 ):
     login_name = form_data.username.strip().lower()
-    result = db.execute(select(models.User).where(
+    result = await db.execute(select(models.User).where(
         or_(models.User.email == login_name, models.User.username == login_name)
     ))
     user = result.scalars().first()
