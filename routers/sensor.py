@@ -1,8 +1,9 @@
+from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import desc
-from sqlalchemy.orm import Session
+from sqlalchemy import select, desc
+from sqlalchemy.ext.asyncio import AsyncSession
 import models
-from database import get_db
+from database import get_async_db
 
 ## Sensors API ##
 # Included in main.py with the prefix /api/sensors
@@ -11,25 +12,24 @@ router = APIRouter()
 
 # Sensors endpoint
 @router.get("")
-def get_sensors(db: Session = Depends(get_db)):
-    return db.query(models.Sensor).all()
+async def get_sensors(db: Annotated[AsyncSession, Depends(get_async_db)]):
+    result = await db.execute(select(models.Sensor))
+    return result.scalars().all()
 
 
 
 # Sensors get by id
 @router.get("/{sensor_id}/readings")
-def get_sensor_readings_by_id(sensor_id: int, db: Session = Depends(get_db)):
-    sensor = (db.query(models.Sensor)
-        .filter(models.Sensor.id == sensor_id)
-        .first()
-    )
+async def get_sensor_readings_by_id(sensor_id: int, db: Annotated[AsyncSession, Depends(get_async_db)]):
+    result = await db.execute(select(models.Sensor).where(models.Sensor.id == sensor_id))
+    sensor = result.scalars().first()
 
     if not sensor:
         raise HTTPException(status_code=404, detail="Sensor not found")
 
-    return (db.query(models.Reading)
-        .filter(models.Reading.sensor_id == sensor_id)
+    result = await db.execute(select(models.Reading)
+        .where(models.Reading.sensor_id == sensor_id)
         .order_by(desc(models.Reading.timestamp))
         .limit(100)
-        .all()
     )
+    return result.scalars().all()
