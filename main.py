@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, HTTPException, status, Depends
 from fastapi.templating import Jinja2Templates
@@ -36,16 +37,6 @@ MEDIA_DIR.mkdir(exist_ok=True)
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI()
-
-app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-# Lets every template use the same temperature limits as the alerts
-templates.env.globals["MIN_TEMPERATURE"] = MIN_TEMPERATURE
-templates.env.globals["MAX_TEMPERATURE"] = MAX_TEMPERATURE
-
 
 ## Sensor loop ##
 # Keeps grabbing data from the real sensor and saving it so the front end can show it
@@ -61,21 +52,29 @@ async def sensor_loop():
         await asyncio.sleep(SENSOR_POLL_SECONDS)
 
 
-## Events ##
-# Startup
-@app.on_event("startup")
-async def startup():
-    # We define what tasks we want ran
+## Lifespan ##
+# Runs once when the app starts (before yield) and once when it stops (after yield)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: start reading the sensor in the background
     app.state.sensor_task = asyncio.create_task(sensor_loop())
 
+    yield
 
-
-# Shutdown
-@app.on_event("shutdown")
-async def shutdown():
+    # Shutdown: stop the sensor loop and release the GPIO pin used by the sensor
     app.state.sensor_task.cancel()
-    # Release the GPIO pin used by the sensor
     shutdown_sensor()
+
+
+app = FastAPI(lifespan=lifespan)
+
+app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+# Lets every template use the same temperature limits as the alerts
+templates.env.globals["MIN_TEMPERATURE"] = MIN_TEMPERATURE
+templates.env.globals["MAX_TEMPERATURE"] = MAX_TEMPERATURE
 
 
 ## Web Pages ##
