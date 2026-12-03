@@ -137,6 +137,18 @@ def get_readings(request: Request, db: Session = Depends(get_db)):
     )
 
 
+# Login page (the form itself is sent to /api/login by the page's JavaScript)
+@app.get("/login", include_in_schema=False, name="login_page")
+def login_page(request: Request):
+    return templates.TemplateResponse(request, "login.html", context={"title": "Login"})
+
+
+# Register page (the form itself is sent to /api/user by the page's JavaScript)
+@app.get("/register", include_in_schema=False, name="register_page")
+def register_page(request: Request):
+    return templates.TemplateResponse(request, "register.html", context={"title": "Register"})
+
+
 # How many alerts to list on the alerts page (newest first)
 ALERTS_PAGE_LIMIT = 200
 

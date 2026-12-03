@@ -40,6 +40,14 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
 
 
 
+# Get the logged in user's own account (used by static/js/auth.js)
+# Must stay above /{user_id}, or "me" would be read as a user id
+@router.get("/me", response_model=UserResponse)
+async def get_me(current_user: Annotated[models.User, Depends(get_current_user)]):
+    return current_user
+
+
+
 # Get a user account (users can only see their own)
 @router.get("/{user_id}", response_model=UserResponse)
 async def get_user(
