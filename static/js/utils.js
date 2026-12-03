@@ -1,0 +1,34 @@
+// Error message extraction from API responses
+export function getErrorMessage(error) {
+  if (typeof error.detail === "string") {
+    return error.detail;
+  } else if (Array.isArray(error.detail)) {
+    // Pydantic starts some messages with "Value error, " - remove it so it reads nicely
+    return error.detail
+      .map((err) => err.msg.replace(/^Value error, /, ""))
+      .join(". ");
+  }
+  return "An error occurred. Please try again.";
+}
+
+// Show a Bootstrap modal by ID
+export function showModal(modalId) {
+  const modal = bootstrap.Modal.getOrCreateInstance(
+    document.getElementById(modalId),
+  );
+  modal.show();
+  return modal;
+}
+
+// Hide a Bootstrap modal by ID
+export function hideModal(modalId) {
+  const modal = bootstrap.Modal.getInstance(document.getElementById(modalId));
+  if (modal) modal.hide();
+}
+
+// XSS prevention for dynamic content insertion
+export function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = text;
+  return div.innerHTML;
+}

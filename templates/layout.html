@@ -122,8 +122,16 @@
             </div>
             <!-- Navbar Right Side -->
             <div class="navbar-nav">
-              <a class="btn btn-outline-light mb-2 mb-md-0 me-md-2" href="#">Login</a>
-              <a class="btn btn-light mb-2 mb-md-0 me-md-3" href="#">Register</a>
+              <!-- Shown when logged in (hidden by default, shown via JS) -->
+              <div id="loggedInNav" class="d-none align-items-md-center">
+                <span class="navbar-text text-light mb-2 mb-md-0 me-md-3" id="userName"></span>
+                <button class="btn btn-light mb-2 mb-md-0 me-md-3" type="button" id="logoutBtn">Logout</button>
+              </div>
+              <!-- Shown when logged out -->
+              <div id="loggedOutNav">
+                <a class="btn btn-outline-light mb-2 mb-md-0 me-md-2" href="{{ url_for("login_page") }}">Login</a>
+                <a class="btn btn-light mb-2 mb-md-0 me-md-3" href="{{ url_for("register_page") }}">Register</a>
+              </div>
               <div class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle"
                    href="#"
@@ -168,6 +176,42 @@
       </div>
     </footer>
 
+    <!-- Success Modal (pop-up used by the login and register pages) -->
+    <div class="modal fade" id="successModal" tabindex="-1" aria-labelledby="successModalLabel" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header bg-success text-white">
+            <h5 class="modal-title" id="successModalLabel">Success</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p id="successMessage" class="fs-5 mb-0"></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error Modal -->
+    <div class="modal fade" id="errorModal" tabindex="-1" aria-labelledby="errorModalLabel" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header bg-danger text-white">
+            <h5 class="modal-title" id="errorModalLabel">Error</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p id="errorMessage" class="fs-5 mb-0"></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Set the current year in the footer -->
     <script>document.getElementById('year').textContent = new Date().getFullYear();</script>
 
@@ -200,5 +244,36 @@
       // Initialize
       setTheme(localStorage.getItem('theme') || 'auto');
     </script>
+
+    <!-- Auth State Management: shows Login/Register or the user's name and Logout -->
+    <script type="module">
+      import { getCurrentUser, logout } from '/static/js/auth.js';
+
+      async function updateAuthUI() {
+        const user = await getCurrentUser();
+        const loggedInNav = document.getElementById('loggedInNav');
+        const loggedOutNav = document.getElementById('loggedOutNav');
+
+        if (user) {
+          loggedInNav.classList.remove('d-none');
+          loggedInNav.classList.add('d-md-flex');
+          loggedOutNav.classList.add('d-none');
+          // textContent (not innerHTML) so a name can't inject HTML
+          document.getElementById('userName').textContent = user.full_name;
+        } else {
+          loggedInNav.classList.add('d-none');
+          loggedInNav.classList.remove('d-md-flex');
+          loggedOutNav.classList.remove('d-none');
+        }
+      }
+
+      document.getElementById('logoutBtn').addEventListener('click', logout);
+
+      updateAuthUI();
+    </script>
+
+    <!-- Page specific scripts (e.g. the login and register forms) -->
+    {% block scripts %}
+    {% endblock scripts %}
   </body>
 </html>
