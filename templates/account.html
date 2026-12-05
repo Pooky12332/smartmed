@@ -1,0 +1,268 @@
+{% extends "layout.html" %}
+{% block content %}
+  <div class="content-section py-3 px-4 mb-4">
+    <h2 class="mb-4">Account Settings</h2>
+    <!-- Profile Info Section -->
+    <div class="mb-4">
+      <h5 id="displayName" class="mb-0"></h5>
+      <p id="displayLoginName" class="text-body-secondary mb-0"></p>
+    </div>
+    <!-- Update Profile Form -->
+    <div class="mb-4">
+      <h5>Update Profile</h5>
+      <form id="updateProfileForm">
+        <div class="mb-3">
+          <label for="fullName" class="form-label">Full name</label>
+          <input type="text"
+                 class="form-control"
+                 id="fullName"
+                 name="full_name"
+                 autocomplete="name"
+                 required
+                 maxlength="100">
+        </div>
+        <div class="mb-3">
+          <!-- The label and type are set by the script: an account uses an email or a username -->
+          <label for="loginName" class="form-label" id="loginNameLabel">Email or username</label>
+          <input type="text"
+                 class="form-control"
+                 id="loginName"
+                 name="login_name"
+                 autocomplete="username"
+                 required
+                 maxlength="320">
+          <div class="form-text">You log in with this.</div>
+        </div>
+        <div class="mb-3">
+          <label for="phoneNumber" class="form-label">Phone number</label>
+          <input type="tel"
+                 class="form-control"
+                 id="phoneNumber"
+                 name="phone_number"
+                 autocomplete="tel"
+                 required
+                 minlength="7"
+                 maxlength="20"
+                 pattern="\+?[0-9 ]+">
+        </div>
+        <div class="mb-3">
+          <label for="diabetesType" class="form-label">Diabetes type</label>
+          <select class="form-select" id="diabetesType" name="diabetes_type" required>
+            <option value="Type 1">Type 1</option>
+            <option value="Type 2">Type 2</option>
+            <option value="Gestational">Gestational</option>
+            <option value="Prediabetes">Prediabetes</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary" id="updateProfileBtn">Update Profile</button>
+      </form>
+    </div>
+    <hr>
+    <!-- Logout Button -->
+    <div class="mb-4">
+      <button type="button" class="btn btn-outline-secondary" id="accountLogoutBtn">Logout</button>
+    </div>
+    <hr>
+    <!-- Danger Zone -->
+    <div class="mb-4">
+      <h5 class="text-danger">Danger Zone</h5>
+      <p class="text-body-secondary">
+        Once you delete your account, there is no going back.
+      </p>
+      <button type="button"
+              class="btn btn-outline-danger"
+              data-bs-toggle="modal"
+              data-bs-target="#deleteAccountModal">Delete Account</button>
+    </div>
+  </div>
+  <!-- Delete Account Confirmation Modal -->
+  <div class="modal fade"
+       id="deleteAccountModal"
+       tabindex="-1"
+       aria-labelledby="deleteAccountModalLabel"
+       aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header bg-danger text-white">
+          <h5 class="modal-title" id="deleteAccountModalLabel">Delete Account?</h5>
+          <button type="button"
+                  class="btn-close btn-close-white"
+                  data-bs-dismiss="modal"
+                  aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="fs-5 mb-0">
+            Are you sure you want to delete your account? This action cannot be undone.
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-danger" id="confirmDeleteAccount">Delete Account</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock content %}
+{% block scripts %}
+  <script type="module">
+    import { getCurrentUser, getToken, logout, clearUserCache } from '/static/js/auth.js';
+    import { getErrorMessage, showModal, hideModal } from '/static/js/utils.js';
+
+    let currentUserId = null;
+    // True if the account signed up with an email, false if with a username
+    let usesEmail = false;
+
+    function showError(message) {
+      document.getElementById('errorMessage').textContent = message;
+      showModal('errorModal');
+    }
+
+    // Show the user's details at the top of the page and in the navbar
+    function showUser(user) {
+      document.getElementById('displayName').textContent = user.full_name;
+      document.getElementById('displayLoginName').textContent = user.email || user.username;
+      document.getElementById('userName').textContent = user.full_name;
+    }
+
+    // Load current user data and populate form
+    async function loadUserData() {
+      const user = await getCurrentUser();
+
+      // Redirect to login if not authenticated
+      if (!user) {
+        window.location.href = '/login';
+        return;
+      }
+
+      currentUserId = user.id;
+      usesEmail = user.email !== null;
+
+      // An account can only change the one it signed up with (the API checks this too)
+      const loginNameInput = document.getElementById('loginName');
+      if (usesEmail) {
+        document.getElementById('loginNameLabel').textContent = 'Email';
+        loginNameInput.type = 'email';
+        loginNameInput.value = user.email;
+      } else {
+        document.getElementById('loginNameLabel').textContent = 'Username';
+        loginNameInput.minLength = 3;
+        loginNameInput.maxLength = 20;
+        loginNameInput.pattern = '[a-zA-Z0-9_.]+';
+        loginNameInput.title = '3-20 letters, numbers, dots or underscores';
+        loginNameInput.value = user.username;
+      }
+
+      showUser(user);
+      document.getElementById('fullName').value = user.full_name;
+      document.getElementById('phoneNumber').value = user.phone_number;
+      document.getElementById('diabetesType').value = user.diabetes_type;
+    }
+
+    // Update Profile Form Handler
+    const updateForm = document.getElementById('updateProfileForm');
+    const updateBtn = document.getElementById('updateProfileBtn');
+
+    updateForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+
+      const token = getToken();
+      if (!token) {
+        window.location.href = '/login';
+        return;
+      }
+
+      const formData = new FormData(updateForm);
+      const userData = {
+        full_name: formData.get('full_name').trim(),
+        phone_number: formData.get('phone_number').trim(),
+        diabetes_type: formData.get('diabetes_type'),
+      };
+      // Send the login name as the field this account uses
+      if (usesEmail) {
+        userData.email = formData.get('login_name').trim();
+      } else {
+        userData.username = formData.get('login_name').trim();
+      }
+
+      updateBtn.disabled = true;
+      updateBtn.textContent = 'Saving...';
+
+      try {
+        const response = await fetch(`/api/user/${currentUserId}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify(userData),
+        });
+
+        if (response.status === 401) {
+          window.location.href = '/login';
+          return;
+        }
+
+        if (response.ok) {
+          const data = await response.json();
+
+          // Clear cache so next getCurrentUser() fetches fresh data
+          clearUserCache();
+          showUser(data);
+
+          document.getElementById('successMessage').textContent = 'Profile updated successfully!';
+          showModal('successModal');
+        } else {
+          const error = await response.json();
+          showError(getErrorMessage(error));
+        }
+      } catch (error) {
+        showError('Network error. Please check your connection and try again.');
+      } finally {
+        updateBtn.disabled = false;
+        updateBtn.textContent = 'Update Profile';
+      }
+    });
+
+    // Logout Handler
+    document.getElementById('accountLogoutBtn').addEventListener('click', logout);
+
+    // Delete Account Handler
+    document.getElementById('confirmDeleteAccount').addEventListener('click', async () => {
+      const token = getToken();
+      if (!token) {
+        window.location.href = '/login';
+        return;
+      }
+
+      try {
+        const response = await fetch(`/api/user/${currentUserId}`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+          },
+        });
+
+        if (response.status === 401) {
+          window.location.href = '/login';
+          return;
+        }
+
+        if (response.status === 204) {
+          // Account deleted successfully: log out and go home
+          logout();
+        } else {
+          const error = await response.json();
+          hideModal('deleteAccountModal');
+          showError(getErrorMessage(error));
+        }
+      } catch (error) {
+        hideModal('deleteAccountModal');
+        showError('Network error. Please check your connection and try again.');
+      }
+    });
+
+    // Load user data on page load
+    loadUserData();
+  </script>
+{% endblock scripts %}
