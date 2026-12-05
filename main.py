@@ -149,6 +149,12 @@ def register_page(request: Request):
     return templates.TemplateResponse(request, "register.html", context={"title": "Register"})
 
 
+# Account page (the page's JavaScript loads the user and sends changes to /api/user)
+@app.get("/account", include_in_schema=False, name="account_page")
+def account_page(request: Request):
+    return templates.TemplateResponse(request, "account.html", context={"title": "Account"})
+
+
 # How many alerts to list on the alerts page (newest first)
 ALERTS_PAGE_LIMIT = 200
 

@@ -124,7 +124,7 @@
             <div class="navbar-nav">
               <!-- Shown when logged in (hidden by default, shown via JS) -->
               <div id="loggedInNav" class="d-none align-items-md-center">
-                <span class="navbar-text text-light mb-2 mb-md-0 me-md-3" id="userName"></span>
+                <a class="btn btn-outline-light mb-2 mb-md-0 me-md-2" href="{{ url_for("account_page") }}" id="userName" title="Account settings"></a>
                 <button class="btn btn-light mb-2 mb-md-0 me-md-3" type="button" id="logoutBtn">Logout</button>
               </div>
               <!-- Shown when logged out -->
