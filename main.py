@@ -1,15 +1,19 @@
 from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, Depends
+from typing import Annotated
+from fastapi import FastAPI, Request, Depends, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import (http_exception_handler, request_validation_exception_handler)
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import desc
-from sqlalchemy.orm import Session
-from database import Base, engine, get_db
+from sqlalchemy import select, desc, func
+from sqlalchemy.ext.asyncio import AsyncSession
+from database import Base, engine, async_engine, get_async_db
 from temperature_limits import MIN_TEMPERATURE, MAX_TEMPERATURE
 import models
 import asyncio
-from routers import alerts, sensor, reading, user, login
+from routers import alerts, sensor, reading, user
 
 ## REAL SENSOR IMPORT
 from sensor import read_and_save, shutdown as shutdown_sensor
@@ -47,7 +51,8 @@ async def sensor_loop():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: create any database tables that don't exist yet
-    Base.metadata.create_all(bind=engine)
+    async with async_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
 
     # Startup: start reading the sensor in the background
     app.state.sensor_task = asyncio.create_task(sensor_loop())
@@ -57,6 +62,10 @@ async def lifespan(app: FastAPI):
     # Shutdown: stop the sensor loop and release the GPIO pin used by the sensor
     app.state.sensor_task.cancel()
     shutdown_sensor()
+
+    # Shutdown: close the database connections
+    await async_engine.dispose()
+    engine.dispose()  # the sync engine used by the sensor (sensor.py)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -75,18 +84,17 @@ app.include_router(alerts.router, prefix="/api/alerts", tags=["alerts"])
 app.include_router(sensor.router, prefix="/api/sensors", tags=["sensors"])
 app.include_router(reading.router, prefix="/api/readings", tags=["readings"])
 app.include_router(user.router, prefix="/api/user", tags=["user"])
-app.include_router(login.router, prefix="/api/login", tags=["login"])
 
 
 ## Web Pages ##
 # Home page
 @app.get("/", include_in_schema=False, name="home")
-def home(request: Request, db: Session = Depends(get_db)):
+async def home(request: Request, db: Annotated[AsyncSession, Depends(get_async_db)]):
     ## Get the current readings
-    readings = (db.query(models.Reading)
+    result = await db.execute(select(models.Reading)
         .order_by(models.Reading.timestamp.asc())
-        .all()
     )
+    readings = result.scalars().all()
 
     ## Get the latest of them readings, if we were able to get readings in the first place
     latest_reading = readings[-1] if readings else None
@@ -95,7 +103,8 @@ def home(request: Request, db: Session = Depends(get_db)):
     sensor = None
 
     if latest_reading:
-        sensor = db.query(models.Sensor).filter(models.Sensor.id == latest_reading.sensor_id).first()
+        result = await db.execute(select(models.Sensor).where(models.Sensor.id == latest_reading.sensor_id))
+        sensor = result.scalars().first()
 
     ## Setting up the data for the chart
     chart_labels = [
@@ -123,12 +132,12 @@ def home(request: Request, db: Session = Depends(get_db)):
 
 # Readings page
 @app.get("/readings", include_in_schema=False, name="sensor_readings")
-def get_readings(request: Request, db: Session = Depends(get_db)):
-    readings = (db.query(models.Reading)
+async def get_readings(request: Request, db: Annotated[AsyncSession, Depends(get_async_db)]):
+    result = await db.execute(select(models.Reading)
         .order_by(desc(models.Reading.timestamp))
         .limit(75)
-        .all()
     )
+    readings = result.scalars().all()
 
     return templates.TemplateResponse(
         request,
@@ -137,21 +146,21 @@ def get_readings(request: Request, db: Session = Depends(get_db)):
     )
 
 
-# Login page (the form itself is sent to /api/login by the page's JavaScript)
+# Login page (the form itself is sent to /api/user/token by the page's JavaScript)
 @app.get("/login", include_in_schema=False, name="login_page")
-def login_page(request: Request):
+async def login_page(request: Request):
     return templates.TemplateResponse(request, "login.html", context={"title": "Login"})
 
 
 # Register page (the form itself is sent to /api/user by the page's JavaScript)
 @app.get("/register", include_in_schema=False, name="register_page")
-def register_page(request: Request):
+async def register_page(request: Request):
     return templates.TemplateResponse(request, "register.html", context={"title": "Register"})
 
 
 # Account page (the page's JavaScript loads the user and sends changes to /api/user)
 @app.get("/account", include_in_schema=False, name="account_page")
-def account_page(request: Request):
+async def account_page(request: Request):
     return templates.TemplateResponse(request, "account.html", context={"title": "Account"})
 
 
@@ -163,25 +172,26 @@ ALERTS_PAGE_LIMIT = 200
 # Shows the high/low alerts saved in the database by check_temperature_limits.
 # An alert is "Active" if the temperature has not come back into the safe range since it was recorded.
 @app.get("/alerts", include_in_schema=False, name="alerts")
-def get_alerts(request: Request, db: Session = Depends(get_db)):
+async def get_alerts(request: Request, db: Annotated[AsyncSession, Depends(get_async_db)]):
     High = models.HighTemperatureAlert
     Low = models.LowTemperatureAlert
 
     # The last time a reading was inside the safe range
-    last_safe_reading = (
-        db.query(models.Reading)
-        .filter(models.Reading.temperature >= MIN_TEMPERATURE)
-        .filter(models.Reading.temperature <= MAX_TEMPERATURE)
+    result = await db.execute(select(models.Reading)
+        .where(models.Reading.temperature >= MIN_TEMPERATURE)
+        .where(models.Reading.temperature <= MAX_TEMPERATURE)
         .order_by(desc(models.Reading.timestamp))
-        .first()
     )
+    last_safe_reading = result.scalars().first()
     last_safe_time = last_safe_reading.timestamp if last_safe_reading else None
 
     def is_active(alert_time):
         return last_safe_time is None or alert_time > last_safe_time
 
-    high_alerts = db.query(High).order_by(desc(High.timestamp)).limit(ALERTS_PAGE_LIMIT).all()
-    low_alerts = db.query(Low).order_by(desc(Low.timestamp)).limit(ALERTS_PAGE_LIMIT).all()
+    result = await db.execute(select(High).order_by(desc(High.timestamp)).limit(ALERTS_PAGE_LIMIT))
+    high_alerts = result.scalars().all()
+    result = await db.execute(select(Low).order_by(desc(Low.timestamp)).limit(ALERTS_PAGE_LIMIT))
+    low_alerts = result.scalars().all()
 
     alerts = []
 
@@ -219,15 +229,16 @@ def get_alerts(request: Request, db: Session = Depends(get_db)):
     alerts = alerts[:ALERTS_PAGE_LIMIT]
 
     # Counts cover every saved alert, not just the ones listed
-    total_alerts = db.query(High).count() + db.query(Low).count()
+    total_high = await db.scalar(select(func.count()).select_from(High))
+    total_low = await db.scalar(select(func.count()).select_from(Low))
+    total_alerts = total_high + total_low
 
     if last_safe_time is None:
         active_alerts = total_alerts
     else:
-        active_alerts = (
-            db.query(High).filter(High.timestamp > last_safe_time).count()
-            + db.query(Low).filter(Low.timestamp > last_safe_time).count()
-        )
+        active_high = await db.scalar(select(func.count()).select_from(High).where(High.timestamp > last_safe_time))
+        active_low = await db.scalar(select(func.count()).select_from(Low).where(Low.timestamp > last_safe_time))
+        active_alerts = active_high + active_low
 
     return templates.TemplateResponse(
         request,
@@ -240,4 +251,45 @@ def get_alerts(request: Request, db: Session = Depends(get_db)):
             "temp_min_c": MIN_TEMPERATURE,
             "temp_max_c": MAX_TEMPERATURE,
         },
+    )
+
+
+
+## Error handlers ##
+# API routes (/api/...) still get the normal JSON error, so the JavaScript can read it.
+# Web pages get error.html instead of a plain JSON message.
+@app.exception_handler(StarletteHTTPException)
+async def general_http_exception_handler(request: Request, exception: StarletteHTTPException):
+    if request.url.path.startswith("/api"):
+        return await http_exception_handler(request, exception)
+    message = (
+        exception.detail
+        if exception.detail
+        else "An error occurred. Please check your request and try again"
+    )
+    return templates.TemplateResponse(
+        request,
+        "error.html",
+        {
+            "status_code": exception.status_code,
+            "title": exception.status_code,
+            "message": message,
+        },
+        status_code=exception.status_code,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exception: RequestValidationError):
+    if request.url.path.startswith("/api"):
+        return await request_validation_exception_handler(request, exception)
+    return templates.TemplateResponse(
+        request,
+        "error.html",
+        {
+            "status_code": status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "title": status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "message": "Invalid request. Please check your input and try again",
+        },
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     )

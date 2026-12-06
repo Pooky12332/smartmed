@@ -1,11 +1,14 @@
+from datetime import timedelta
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 import models
-from auth import hash_password, get_current_user
+from auth import hash_password, verify_password, create_access_token, CurrentUser, DUMMY_HASH
+from config import settings
 from database import get_async_db
-from schemas import UserCreate, UserResponse, UserUpdate
+from schemas import UserCreate, UserResponse, UserUpdate, Token
 
 ## Users API ##
 # Included in main.py with the prefix /api/user
@@ -40,10 +43,40 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
 
 
 
+# Log in with an email or a username, and get back a login token
+@router.post("/token", response_model=Token)
+async def login_for_access_token(
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    db: Annotated[AsyncSession, Depends(get_async_db)]
+):
+    # Look up the user by their email or username (stored in lowercase)
+    # Note OAuth2PasswordRequestForm uses the "username" field for either one
+    login_name = form_data.username.strip().lower()
+    result = await db.execute(select(models.User).where(
+        or_(models.User.email == login_name, models.User.username == login_name)
+    ))
+    user = result.scalars().first()
+    # Verify the user exists and the password is correct
+    # Don't reveal which one failed (security best practice). The password is always checked,
+    # even with no matching account, so a wrong username takes as long as a wrong password.
+    password_hash = user.password_hash if user else DUMMY_HASH
+    if not verify_password(form_data.password, password_hash) or not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email/username or password",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+    # Create the access token with the user_id as subject
+    access_token_expires = timedelta(minutes=settings.access_token_expire_minutes)
+    access_token = create_access_token(data={"sub": str(user.id)}, expires_delta=access_token_expires)
+    return Token(access_token=access_token, token_type="bearer")
+
+
+
 # Get the logged in user's own account (used by static/js/auth.js)
 # Must stay above /{user_id}, or "me" would be read as a user id
 @router.get("/me", response_model=UserResponse)
-async def get_me(current_user: Annotated[models.User, Depends(get_current_user)]):
+async def get_me(current_user: CurrentUser):
     return current_user
 
 
@@ -53,7 +86,7 @@ async def get_me(current_user: Annotated[models.User, Depends(get_current_user)]
 async def get_user(
     user_id: int,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     if user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only view your own account")
@@ -71,7 +104,7 @@ async def update_user(
     user_id: int,
     user_data: UserUpdate,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     if user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only change your own account")
@@ -117,7 +150,7 @@ async def update_user(
 async def delete_user(
     user_id: int,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     if user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only delete your own account")

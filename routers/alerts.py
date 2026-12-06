@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 import models
-from auth import get_current_user
+from auth import CurrentUser
 from database import get_async_db
 from schemas import HighTemperatureAlertResponse, LowTemperatureAlertResponse
 
@@ -36,7 +36,7 @@ async def get_low_temperature_alerts(db: Annotated[AsyncSession, Depends(get_asy
 async def delete_high_temperature_alert(
     alert_id: int,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     result = await db.execute(select(models.HighTemperatureAlert).where(models.HighTemperatureAlert.id == alert_id))
     alert = result.scalars().first()
@@ -52,7 +52,7 @@ async def delete_high_temperature_alert(
 async def delete_low_temperature_alert(
     alert_id: int,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     result = await db.execute(select(models.LowTemperatureAlert).where(models.LowTemperatureAlert.id == alert_id))
     alert = result.scalars().first()
