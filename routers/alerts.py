@@ -13,9 +13,10 @@ router = APIRouter()
 
 
 ## Temp Limits ##
+# Viewing alerts needs a login (current_user), as they are health data
 # Get readings that went above the safe limit
 @router.get("/high", response_model=list[HighTemperatureAlertResponse])
-async def get_high_temperature_alerts(db: Annotated[AsyncSession, Depends(get_async_db)]):
+async def get_high_temperature_alerts(current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_async_db)]):
     result = await db.execute(select(models.HighTemperatureAlert).order_by(desc(models.HighTemperatureAlert.timestamp)))
     return result.scalars().all()
 
@@ -23,7 +24,7 @@ async def get_high_temperature_alerts(db: Annotated[AsyncSession, Depends(get_as
 
 # Get readings that went below the safe limit
 @router.get("/low", response_model=list[LowTemperatureAlertResponse])
-async def get_low_temperature_alerts(db: Annotated[AsyncSession, Depends(get_async_db)]):
+async def get_low_temperature_alerts(current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_async_db)]):
     result = await db.execute(select(models.LowTemperatureAlert).order_by(desc(models.LowTemperatureAlert.timestamp)))
     return result.scalars().all()
 
