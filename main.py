@@ -10,17 +10,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from database import Base, engine, async_engine, get_async_db
-from auth import get_current_user
 from temperature_limits import MIN_TEMPERATURE, MAX_TEMPERATURE
 import models
 import asyncio
-from routers import alerts, sensor, reading, user
+from routers import alerts, sensor, reading, user, demo
 
 ## REAL SENSOR IMPORT
 from sensor import read_and_save, shutdown as shutdown_sensor
-
-    def shutdown_sensor():
-        pass
 
 BASE_DIR = Path(__file__).resolve().parent
 MEDIA_DIR = BASE_DIR / "media"
@@ -71,32 +67,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
-
-## Security headers ##
-# Added to every response to tell the browser to be stricter
-@app.middleware("http")
-async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
-
-    # Stops other sites showing our pages inside a frame (clickjacking)
-    response.headers["X-Frame-Options"] = "SAMEORIGIN"
-
-    # Stops the browser guessing a file is a different type than we said
-    response.headers["X-Content-Type-Options"] = "nosniff"
-
-    # Only sends our site name (not the full address) when following a link to another site
-    if "Referrer-Policy" not in response.headers:
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-
-    # Once live on HTTPS, browsers always use HTTPS for the site (not on localhost)
-    if request.url.hostname not in ("localhost", "127.0.0.1"):
-        response.headers["Strict-Transport-Security"] = (
-            "max-age=63072000; includeSubDomains"
-        )
-
-    return response
-
-
 app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -108,10 +78,10 @@ templates.env.globals["MAX_TEMPERATURE"] = MAX_TEMPERATURE
 ## Routers ##
 # API routes that live in the routers folder
 app.include_router(alerts.router, prefix="/api/alerts", tags=["alerts"])
-# Every sensors route needs a login. Set here so routers/sensor.py itself doesn't need changing.
-app.include_router(sensor.router, prefix="/api/sensors", tags=["sensors"], dependencies=[Depends(get_current_user)])
+app.include_router(sensor.router, prefix="/api/sensors", tags=["sensors"])
 app.include_router(reading.router, prefix="/api/readings", tags=["readings"])
 app.include_router(user.router, prefix="/api/user", tags=["user"])
+app.include_router(demo.router, prefix="/api/demo", tags=["demo"])
 
 
 ## Web Pages ##
