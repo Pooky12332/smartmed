@@ -71,6 +71,32 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+
+## Security headers ##
+# Added to every response to tell the browser to be stricter
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+
+    # Stops other sites showing our pages inside a frame (clickjacking)
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+
+    # Stops the browser guessing a file is a different type than we said
+    response.headers["X-Content-Type-Options"] = "nosniff"
+
+    # Only sends our site name (not the full address) when following a link to another site
+    if "Referrer-Policy" not in response.headers:
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+
+    # Once live on HTTPS, browsers always use HTTPS for the site (not on localhost)
+    if request.url.hostname not in ("localhost", "127.0.0.1"):
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=63072000; includeSubDomains"
+        )
+
+    return response
+
+
 app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 

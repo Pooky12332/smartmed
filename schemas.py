@@ -70,7 +70,6 @@ class UserUpdate(BaseModel):
     email: EmailStr | None = Field(default=None, max_length=320)
     phone_number: str | None = Field(default=None, min_length=7, max_length=20, pattern=r"^\+?[0-9 ]+$")
     diabetes_type: DiabetesType | None = Field(default=None)
-    password: str | None = Field(default=None, min_length=8, max_length=128)
 
     @field_validator("username", "email")
     @classmethod
@@ -99,6 +98,12 @@ class LowTemperatureAlertResponse(BaseModel):
     temperature_limit: float
     amount_under: float
     timestamp: datetime
+
+
+# Changing the password needs the current password as well (PATCH /api/user/me/password)
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class Token(BaseModel):

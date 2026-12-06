@@ -8,7 +8,7 @@ import models
 from auth import hash_password, verify_password, create_access_token, CurrentUser, DUMMY_HASH
 from config import settings
 from database import get_async_db
-from schemas import UserCreate, UserResponse, UserUpdate, Token
+from schemas import UserCreate, UserResponse, UserUpdate, Token, ChangePasswordRequest
 
 ## Users API ##
 # Included in main.py with the prefix /api/user
@@ -81,6 +81,27 @@ async def get_me(current_user: CurrentUser):
 
 
 
+# Change your own password. The current password is checked first, so a stolen
+# login token on its own can't be used to set a new password and lock the user out.
+@router.patch("/me/password", status_code=status.HTTP_200_OK)
+async def change_password(
+    password_data: ChangePasswordRequest,
+    current_user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_async_db)]
+):
+    if not verify_password(password_data.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+
+    current_user.password_hash = hash_password(password_data.new_password)
+
+    await db.commit()
+    return {"message": "Password changed successfully"}
+
+
+
 # Get a user account (users can only see their own)
 @router.get("/{user_id}", response_model=UserResponse)
 async def get_user(
@@ -137,8 +158,6 @@ async def update_user(
         user.phone_number = user_data.phone_number
     if user_data.diabetes_type is not None:
         user.diabetes_type = user_data.diabetes_type.value
-    if user_data.password is not None:
-        user.password_hash = hash_password(user_data.password)
     await db.commit()
     await db.refresh(user)
     return user
