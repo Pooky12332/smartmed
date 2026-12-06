@@ -28,9 +28,9 @@ async def get_reading_with_alerts(db: AsyncSession, reading_id: int):
     return result.scalars().first()
 
 
-# Readings endpoint
+# Readings endpoint (needs a login, as readings are health data)
 @router.get("")
-async def get_sensor_readings(db: Annotated[AsyncSession, Depends(get_async_db)]):
+async def get_sensor_readings(current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_async_db)]):
     result = await db.execute(select(models.Reading)
         .order_by(desc(models.Reading.timestamp))
         .limit(100)

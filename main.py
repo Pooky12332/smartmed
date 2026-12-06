@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from database import Base, engine, async_engine, get_async_db
+from auth import get_current_user
 from temperature_limits import MIN_TEMPERATURE, MAX_TEMPERATURE
 import models
 import asyncio
@@ -81,7 +82,8 @@ templates.env.globals["MAX_TEMPERATURE"] = MAX_TEMPERATURE
 ## Routers ##
 # API routes that live in the routers folder
 app.include_router(alerts.router, prefix="/api/alerts", tags=["alerts"])
-app.include_router(sensor.router, prefix="/api/sensors", tags=["sensors"])
+# Every sensors route needs a login. Set here so routers/sensor.py itself doesn't need changing.
+app.include_router(sensor.router, prefix="/api/sensors", tags=["sensors"], dependencies=[Depends(get_current_user)])
 app.include_router(reading.router, prefix="/api/readings", tags=["readings"])
 app.include_router(user.router, prefix="/api/user", tags=["user"])
 
