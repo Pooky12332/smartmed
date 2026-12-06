@@ -5,7 +5,7 @@ from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 import models
-from auth import get_current_user
+from auth import CurrentUser
 from database import get_async_db
 from schemas import ReadingCreate, ReadingResponse, ReadingUpdate
 from temperature_limits import check_temperature_limits
@@ -46,7 +46,7 @@ async def get_sensor_readings(db: Annotated[AsyncSession, Depends(get_async_db)]
 async def create_reading(
     reading: ReadingCreate,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     result = await db.execute(select(models.Sensor).where(models.Sensor.id == reading.sensor_id))
     sensor = result.scalars().first()
@@ -74,7 +74,7 @@ async def update_reading_full(
     reading_id: int,
     reading_data: ReadingCreate,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     reading = await get_reading_with_alerts(db, reading_id)
 
@@ -108,7 +108,7 @@ async def update_reading_partial(
     reading_id: int,
     reading_data: ReadingUpdate,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     reading = await get_reading_with_alerts(db, reading_id)
 
@@ -133,7 +133,7 @@ async def update_reading_partial(
 async def delete_reading(
     reading_id: int,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    current_user: Annotated[models.User, Depends(get_current_user)]
+    current_user: CurrentUser
 ):
     result = await db.execute(select(models.Reading).where(models.Reading.id == reading_id))
     reading = result.scalars().first()

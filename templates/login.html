@@ -43,7 +43,7 @@
 
       try {
         // OAuth2PasswordRequestForm expects form data, not JSON
-        const response = await fetch('/api/login', {
+        const response = await fetch('/api/user/token', {
           method: 'POST',
           body: formData,
         });
